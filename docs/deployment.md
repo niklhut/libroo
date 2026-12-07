@@ -488,9 +488,10 @@ The lifecycle is:
 9. `.github/workflows/preview-cloudflare-sweep.yml` runs daily as a backstop and removes prefixed Worker, Access, D1, and R2 resources whose PR is no longer open.
 
 Deploy, close cleanup, and scheduled sweep workflows share the
-`cloudflare-preview-lifecycle` concurrency group. This serializes the quota
-check with resource creation and prevents simultaneous PR runs from both
-claiming the final available preview slot.
+`cloudflare-preview-lifecycle` concurrency group. GitHub Actions runs one
+workflow at a time and `queue: max` allows up to 100 pending runs. Serializing
+the quota check and resource creation prevents two deploys from claiming the
+final available preview slot.
 
 Fork pull requests never receive preview credentials. They continue through the build-only `.github/workflows/build-cloudflare.yml` path.
 
