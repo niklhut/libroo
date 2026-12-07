@@ -29,7 +29,7 @@
   "dependencies": {
     "@better-auth/passkey": "^1.7.29",
     "@comark/nuxt": "^0.10.0",
-    "@effect/platform-node": "^4.1.7",
+    "@effect/platform-node": "^4.2.0",
     "@iconify-json/lucide": "^1.2.164",
     "@iconify-json/simple-icons": "^1.2.105",
     "@libsql/client": "^0.18.0",
@@ -45,7 +45,7 @@
     "better-auth": "^1.7.29",
     "comark": "0.10.0",
     "drizzle-orm": "^0.45.4",
-    "effect": "^4.1.7",
+    "effect": "^4.2.0",
     "h3": "1.15.11",
     "jose": "^6.3.0",
     "nodemailer": "^10.6.3",
