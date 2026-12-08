@@ -21,7 +21,7 @@ import recentAuthMigration from '../../../../server/db/migrations/sqlite/0014_re
 import durableOpenLibraryPayloadMigration from '../../../../server/db/migrations/sqlite/0019_durable_open_library_payload.sql?raw'
 import libraryIndexesMigration from '../../../../server/db/migrations/sqlite/0004_add_user_books_library_indexes.sql?raw'
 import activeUserBookUniqueMigration from '../../../../server/db/migrations/sqlite/0005_add_active_user_book_unique.sql?raw'
-import { bookAuthors, books, loans, user, userBooks, userBookTags } from '../../../../server/db/schema'
+import { authors, bookAuthors, books, loans, user, userBooks, userBookTags } from '../../../../server/db/schema'
 import { ActiveLoanRemovalError, BookCreateError, BookRepository, BookRepositoryLive } from '../../../../server/repositories/book.repository'
 import { DbService, type DbServiceInterface } from '../../../../server/services/db.service'
 
@@ -80,6 +80,33 @@ describe('BookRepository.createManualBook on D1', () => {
     expect(coverReferenced).toBe(true)
     const [replacement] = await db.select().from(books).where(eq(books.id, edited!.bookId))
     expect(replacement).toMatchObject({ source: 'manual', entrySource: 'manual_entry', createdByUserId: 'user-1', openLibraryMetadata: null })
+  })
+
+  it('preserves legacy ISBN and ordered author links in a cover-only edit', async () => {
+    const original = await runRepository(db, Effect.flatMap(BookRepository, repo => repo.createManualBook('user-1', {
+      ...manualBookCreateSchema.parse({ title: 'Imported title', authors: ['First Author'], publisher: 'Imported Publisher' }),
+      coverPath: 'covers/manual/user-1/original.webp'
+    })))
+    await db.update(books).set({ entrySource: 'csv_import', isbn: '12345' }).where(eq(books.id, original.bookId))
+    const now = new Date()
+    const extraAuthors = Array.from({ length: 20 }, (_, index) => ({
+      id: `author-${index}`, name: `Author ${index}`, normalizedName: `author ${index}`, createdAt: now, updatedAt: now
+    }))
+    await db.insert(authors).values(extraAuthors)
+    await db.insert(bookAuthors).values(extraAuthors.map(({ id }, index) => ({
+      bookId: original.bookId, authorId: id, sortOrder: index + 1, createdAt: now
+    })))
+    const getDetails = () => runRepository(db, Effect.flatMap(BookRepository, repo => repo.getUserBookWithDetails(original.id, 'user-1')))
+    const before = await getDetails()
+    expect(before.authors).toHaveLength(21)
+    expect(await runEdit(db, 'user-1', original.id, bookEditSchema.parse({ expectedBookId: original.bookId, removeCover: true }))).toBe(true)
+    const after = await getDetails()
+    expect(after).toMatchObject({
+      title: before.title, isbn: '12345', authors: before.authors, publishers: before.publishers, coverPath: null
+    })
+
+    expect(await runEdit(db, 'user-1', original.id, bookEditSchema.parse({ expectedBookId: after.bookId, isbn: null }))).toBe(true)
+    expect(await getDetails()).toMatchObject({ isbn: null, authors: before.authors })
   })
 
   it('fences concurrent saves and rejects another user without inserting book copies', async () => {

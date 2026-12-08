@@ -32,7 +32,7 @@ export const makeBookEditService = Effect.gen(function* () {
         coverPath = uploaded = result.pathname
       }
       yield* Effect.gen(function* () {
-        const saved = yield* repository.replace(userId, userBookId, { ...input, isbn: input.isbn ? normalizeIsbnIdentity(input.isbn) : null }, coverPath)
+        const saved = yield* repository.replace(userId, userBookId, { ...input, isbn: input.isbn ? normalizeIsbnIdentity(input.isbn) : input.isbn }, coverPath)
         if (!saved) return yield* Effect.fail(new BookEditConflictError({ message: 'This book changed. Close the editor, refresh and try again.' }))
       }).pipe(Effect.tapError(() => uploaded ? deleteBlob(uploaded).pipe(Effect.catch(() => Effect.void)) : Effect.void))
       if (current.coverPath && current.coverPath !== coverPath && current.coverPath.startsWith(`covers/manual/${userId}/`)) {

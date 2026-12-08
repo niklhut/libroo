@@ -32,6 +32,13 @@ describe('book editing', () => {
     expect(edits.replace).toHaveBeenCalledWith('owner', 'entry', expect.objectContaining({ title: 'New title', authors: ['Author'], isbn: '9780441172719' }), 'old.webp')
     expect(storage.putCoverImage).not.toHaveBeenCalled()
   })
+  it('passes an omitted ISBN through so the repository preserves the stored value', async () => {
+    const { run, edits } = setup()
+    const input = bookEditSchema.parse({ expectedBookId: 'old-book', removeCover: true })
+    await run(service => service.save('owner', 'entry', input))
+    expect(edits.replace).toHaveBeenCalledWith('owner', 'entry', expect.objectContaining({ isbn: undefined }), null)
+  })
+
   it('removes a cover without deleting a potentially shared original blob', async () => {
     const { run, input, edits, storage } = setup()
     await run(service => service.save('owner', 'entry', { ...input, removeCover: true }))
@@ -93,10 +100,11 @@ describe('book editing', () => {
     await expect(run(service => service.previewCover('owner', 'entry', '9780441172719'))).rejects.toThrow('No cover was found')
     expect(storage.putCoverImage).not.toHaveBeenCalled()
   })
-  it('rejects missing titles and conflicting cover choices', () => {
+  it('rejects invalid metadata edits and conflicting cover choices', () => {
     const { input } = setup()
     expect(bookEditSchema.safeParse({ ...input, title: '' }).success).toBe(false)
     expect(bookEditSchema.safeParse({ ...input, authors: [] }).success).toBe(false)
+    expect(bookEditSchema.safeParse({ ...input, isbn: '12345' }).success).toBe(false)
     expect(bookEditSchema.safeParse({ ...input, removeCover: true, coverImage: { data: 'aGVsbG8=', size: 5, contentType: 'image/png' } }).success).toBe(false)
   })
 })

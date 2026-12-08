@@ -64,9 +64,27 @@ test('mobile editor supports cover upload and removal without horizontal overflo
   await page.goto(`/library/${book.id}`)
   await page.getByRole('button', { name: 'Edit book', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit book', exact: true })
-  await dialog.locator('input[type="file"]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: png })
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL
+    FileReader.prototype.readAsDataURL = function (blob) {
+      FileReader.prototype.readAsDataURL = read
+      window.addEventListener('release-cover-read', () => read.call(this, blob), { once: true })
+    }
+  })
+  const fileInput = dialog.locator('input[type="file"]')
+  const save = dialog.getByRole('button', { name: 'Save changes', exact: true })
+  await fileInput.setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: png })
+  await expect(save).toBeDisabled()
+  await fileInput.setInputFiles({ name: 'oversized.png', mimeType: 'image/png', buffer: Buffer.alloc(2 * 1024 * 1024 + 1) })
+  await expect(dialog.getByText('Choose a JPEG, PNG, WebP or GIF up to 2 MB')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('release-cover-read')))
   await expect(dialog.getByAltText('Cover preview')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(save).toBeEnabled()
+  const coverSaveRequest = page.waitForRequest(request => request.method() === 'PUT' && new URL(request.url()).pathname === `/api/books/${book.id}`)
+  await save.click()
+  expect((await coverSaveRequest).postDataJSON()).toEqual({
+    expectedBookId: book.bookId, coverImage: { data: png.toString('base64'), contentType: 'image/png', size: png.length }, removeCover: false
+  })
   await expect(dialog).toHaveCount(0)
   expect((await (await context.request.get(`/api/books/${book.id}`)).json()).coverPath).toMatch(/^covers\/manual\//)
   await page.getByRole('button', { name: 'Edit book', exact: true }).click()

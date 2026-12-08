@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
+import { z } from 'zod'
 import type { BookDetails, BookLookupResult } from '~~/shared/types/book'
 import { bookEditSchema, MANUAL_COVER_MAX_BYTES, type BookEditSchema } from '~~/shared/utils/schemas'
 import { isValidIsbn } from '~~/shared/utils/isbn'
@@ -19,11 +20,27 @@ const findingCover = ref(false)
 const findingDetails = ref(false)
 const coverFile = ref<File | null>(null)
 let version = 0
+let initialMetadata = {
+  title: '', authors: [''], isbn: '', publisher: '', publishDate: '',
+  numberOfPages: null as number | null, description: ''
+}
 const state = reactive({
-  expectedBookId: '', title: '', authors: [''], isbn: '', publisher: '', publishDate: '',
-  numberOfPages: null as number | null, description: '',
+  ...initialMetadata, authors: [...initialMetadata.authors], expectedBookId: '',
   coverImage: null as BookEditSchema['coverImage'], removeCover: false
 })
+const formSchema = z.preprocess((draft: typeof state) => ({
+  ...draft,
+  title: draft.title === initialMetadata.title ? undefined : draft.title,
+  authors: draft.authors.length === initialMetadata.authors.length
+    && draft.authors.every((name, index) => name === initialMetadata.authors[index])
+    ? undefined
+    : draft.authors,
+  isbn: draft.isbn === initialMetadata.isbn ? undefined : draft.isbn,
+  publisher: draft.publisher === initialMetadata.publisher ? undefined : draft.publisher,
+  publishDate: draft.publishDate === initialMetadata.publishDate ? undefined : draft.publishDate,
+  numberOfPages: draft.numberOfPages === initialMetadata.numberOfPages ? undefined : draft.numberOfPages,
+  description: draft.description === initialMetadata.description ? undefined : draft.description
+}), bookEditSchema)
 const pagesInput = computed<string | number>({
   get: () => state.numberOfPages ?? '',
   set: (value) => { state.numberOfPages = value === '' ? null : Number(value) }
@@ -42,23 +59,27 @@ watch(open, (value) => {
     toast.remove(savedToastId)
     savedToastId = undefined
   }
-  Object.assign(state, {
-    expectedBookId: props.book.bookId, title: props.book.title,
+  initialMetadata = {
+    title: props.book.title,
     authors: props.book.authors.length ? props.book.authors.map(author => author.name) : [props.book.author || ''],
     isbn: props.book.isbn || '', publisher: props.book.publishers || '', publishDate: props.book.publishDate || '',
-    numberOfPages: props.book.numberOfPages, description: props.book.description || '', coverImage: null, removeCover: false
+    numberOfPages: props.book.numberOfPages, description: props.book.description || ''
+  }
+  Object.assign(state, {
+    ...initialMetadata, authors: [...initialMetadata.authors], expectedBookId: props.book.bookId,
+    coverImage: null, removeCover: false
   })
   coverFile.value = null
 }, { immediate: true })
 
 async function upload(file: File | null | undefined) {
   if (!file) return
-  const current = ++version
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size > MANUAL_COVER_MAX_BYTES) {
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || !file.size || file.size > MANUAL_COVER_MAX_BYTES) {
     coverFile.value = null
     notify({ title: 'Choose a JPEG, PNG, WebP or GIF up to 2 MB', color: 'error' })
     return
   }
+  const current = ++version
   preparingCover.value = true
   try {
     const data = await new Promise<string>((resolve, reject) => {
@@ -71,7 +92,9 @@ async function upload(file: File | null | undefined) {
     state.coverImage = { data, contentType: file.type, size: file.size }
     state.removeCover = false
   } catch (error) {
-    notify({ title: 'Could not load image', description: errorMessage(error), color: 'error' })
+    if (current === version && open.value) {
+      notify({ title: 'Could not load image', description: errorMessage(error), color: 'error' })
+    }
   } finally {
     if (current === version) preparingCover.value = false
   }
@@ -148,7 +171,7 @@ async function save(event: FormSubmitEvent<BookEditSchema>) {
     <template #body>
       <UForm
         id="book-edit-form"
-        :schema="bookEditSchema"
+        :schema="formSchema"
         :state="state"
         class="space-y-6"
         @submit="save"
