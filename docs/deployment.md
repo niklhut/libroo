@@ -452,40 +452,40 @@ If manual promotion becomes necessary, prefer a GitHub Environment approval or a
 
 Same-repository pull requests targeting `main` receive disposable, physical-first preview infrastructure:
 
-- Worker: `libroo-pr-<number>`
+- Worker Preview: `pr-<number>` on `libroo-production`
 - D1 database: `libroo-preview-pr-<number>`
 - R2 bucket: `libroo-preview-pr-<number>`
 
-The Worker keeps the generated NuxtHub binding names `DB` and `BLOB`. These are application-level variable names, not shared infrastructure: `DB` resolves to the D1 UUID embedded in that Worker's generated Wrangler config, and `BLOB` resolves to its configured R2 bucket name. Preview and production Workers can therefore use the same code-facing binding names while pointing at completely different physical resources.
+The Worker keeps the generated NuxtHub binding names `DB` and `BLOB`. These are application-level variable names, not shared infrastructure: `DB` resolves to the D1 UUID embedded in that Worker's generated Wrangler config, and `BLOB` resolves to its configured R2 bucket name. Production and each Preview use the same binding names with separate physical resources.
 
 The preview workflow keeps those resource identities separate and explicit:
 
 - `PREVIEW_D1_DATABASE_NAME` identifies the D1 database being provisioned.
 - `NUXT_HUB_CLOUDFLARE_DATABASE_ID` is captured from that named D1 database and becomes the generated `DB` target.
 - `NUXT_HUB_CLOUDFLARE_BUCKET_NAME` becomes the generated `BLOB` target.
-- `NUXT_CLOUDFLARE_WORKER_NAME` selects the per-PR Worker.
+- `PREVIEW_NAME` selects the named Preview under `libroo-production`.
 
-Immediately after the build and before migrations, `scripts/preview/validate-wrangler-config.mjs` fails closed unless the generated config targets the expected `libroo-pr-<number>` Worker, the expected `libroo-preview-pr-<number>` D1 UUID, and the expected preview R2 bucket. It also rejects custom routes, custom domains, cron triggers, missing `workers_dev`, additional D1/R2 bindings, and non-preview resource names. Only after that assertion passes can `wrangler d1 migrations apply DB` run. No preview uses the hosted D1 database, hosted R2 bucket, production Worker, or a custom domain.
+Before migrations, `scripts/preview/validate-wrangler-config.mjs` verifies the parent Worker, the PR-specific D1 UUID and R2 bucket, and the Access configuration. It rejects custom routes and cron triggers. It then writes the deployment config beside the Nuxt-generated Wrangler file, moving the verified bindings and runtime variables under `previews`. D1 migrations and optional seed data use the original config with its top-level preview D1 binding.
 
 Each preview is served from:
 
 ```text
-https://libroo-pr-<number>.<account-subdomain>.workers.dev
+https://pr-<number>-libroo-production.<account-subdomain>.workers.dev
 ```
 
-The workflows bind to the `preview` GitHub Environment. Keep its Cloudflare token, account ID, and Better Auth secret isolated from production. Environment approvals can be used when same-repository contributors should not deploy without review. Every preview hostname is protected by a per-PR Cloudflare Access application which attaches one existing reusable Access policy.
+The workflows bind to the `preview` GitHub Environment. Use the Cloudflare account that contains `libroo-production`, with a dedicated preview API token and Better Auth secret. Environment approvals can be used when same-repository contributors should not deploy without review. One Cloudflare Access application protects the stable and per-deployment URLs for all Previews on `libroo-production`.
 
 The lifecycle is:
 
 1. A same-repository pull request is opened, synchronized, or reopened.
 2. `.github/workflows/preview-cloudflare.yml` checks the concurrent-preview ceiling.
-3. The workflow creates or updates `libroo-preview-pr-<number>` as a Cloudflare Access application for the exact `workers.dev` hostname and attaches the configured reusable policy.
+3. The workflow verifies the shared preview-only Access application and reads its JWT audience.
 4. It idempotently creates the per-PR D1 database and R2 bucket.
 5. It builds the Worker with the Access audience and captured D1 ID, validates the generated bindings, applies migrations to that isolated database, and optionally loads synthetic fixtures.
-6. It syncs only the preview Better Auth secret and deploys the Worker.
+6. It uploads the preview secrets with `wrangler preview` and verifies the stable URL returned by Cloudflare.
 7. It registers a transient GitHub deployment and creates or updates a sticky PR comment with the Access-protected `workers.dev` URL and status.
-8. When the pull request closes, `.github/workflows/preview-cloudflare-cleanup.yml` deletes the Worker first, removes its Access application only after the Worker is confirmed absent, then deletes D1 and R2.
-9. `.github/workflows/preview-cloudflare-sweep.yml` runs daily as a backstop and removes prefixed Worker, Access, D1, and R2 resources whose PR is no longer open.
+8. When the pull request closes, `.github/workflows/preview-cloudflare-cleanup.yml` deletes the named Preview and its deployments, then cleans up D1 and R2. It also removes any legacy per-PR Worker and its Access application.
+9. `.github/workflows/preview-cloudflare-sweep.yml` runs daily as a backstop and finds orphaned PRs through named Previews, D1, R2, and legacy Worker and Access resources, then removes their Previews and resources.
 
 Deploy, close cleanup, and scheduled sweep workflows share the
 `cloudflare-preview-lifecycle` concurrency group. GitHub Actions runs one
@@ -508,73 +508,41 @@ The canonical checked-in values are in `scripts/preview/runtime.env`; the deploy
 | Legal Markdown and canonical URLs | Empty, so no production legal content endpoint is contacted. |
 | Registration | Enabled for tester convenience. |
 | Scheduled tasks | Wrangler cron triggers are omitted when `NUXT_CLOUDFLARE_PREVIEW=true`. |
-| Better Auth origin | `NUXT_BETTER_AUTH_URL` is the exact generated origin, `https://libroo-pr-<number>.<account-subdomain>.workers.dev`. |
-| Custom domain | `NUXT_CLOUDFLARE_CUSTOM_DOMAIN` must be unset. The generated Worker keeps `workers_dev: true`. |
+| Better Auth origin | `NUXT_BETTER_AUTH_URL` is the exact generated origin, `https://pr-<number>-libroo-production.<account-subdomain>.workers.dev`. |
+| Custom domain | `NUXT_CLOUDFLARE_CUSTOM_DOMAIN` must be unset. Enable the parent Worker’s `workers.dev` Preview URLs in Cloudflare. |
 
 The optional seed is disabled unless the `preview` Environment variable `PREVIEW_SEED_ENABLED` is `true`. `scripts/preview/seed.sql` contains only obviously fictional `example.invalid` users and imaginary books. It never contains production-derived data. Because seeded users can affect first-user role behavior, leave seeding disabled when testing initial admin setup.
 
 #### Cloudflare Access Setup
 
-Reuse an existing Cloudflare Zero Trust organization and identity provider. Create one reusable **Allow** policy specifically for preview testers under **Zero Trust → Access controls → Policies**. The policy can allow individual email addresses, an email domain, an identity-provider group, or another suitable identity rule. Do not use a reusable Bypass or Everyone policy, because that would make every generated preview public.
+On `libroo-production`, enable **Preview** under **Domains → Worker URL**. Under **Access**, choose **Protect this Worker behind Access → Previews only**, then attach the reusable Allow policy for preview testers and select the intended identity provider. This protects both the stable PR hostname and the unique URL for each deployment. [Cloudflare Worker Access setup](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker)
 
-The preview workflow creates the applications; do not manually create an application for every PR. Each generated application:
+Configure these variables on the GitHub `preview` Environment.
 
-- is named `libroo-preview-pr-<number>`;
-- targets the exact `libroo-pr-<number>.<account-subdomain>.workers.dev` hostname;
-- attaches the configured reusable policy;
-- allows only the configured Authentik identity provider;
-- enables instant authentication so Cloudflare redirects directly to Authentik
-  instead of showing an identity-provider picker;
-- is hidden from the App Launcher;
-- uses a 24-hour application session;
-- uses `SameSite=Lax` for the application authorization cookie so redirects
-  from external identity providers can complete;
-- supplies its unique audience to the Worker for JWT verification.
-
-Configure these variables on the GitHub `preview` Environment:
-
-| Variable | Where to find it |
+| Variable | Value |
 | --- | --- |
-| `CLOUDFLARE_ACCESS_IDP_ID` | The Cloudflare Access identity-provider UUID for the Authentik OIDC integration. This is Cloudflare's provider `id`, not Authentik's application/client ID. Use the API command below to list it. |
-| `CLOUDFLARE_ACCESS_POLICY_ID` | The UUID of the reusable preview policy. List it with the API command below after granting the token Access read/write permission. |
-| `CLOUDFLARE_ACCESS_TEAM_DOMAIN` | In Cloudflare, open **Zero Trust → Settings → Team name and domain**. Store the complete origin, for example `https://my-team.cloudflareaccess.com`. |
+| `CLOUDFLARE_PREVIEW_ACCESS_APP_ID` | ID of the preview-only Access application. |
+| `CLOUDFLARE_PREVIEW_WORKER_ID` | ID of `libroo-production`, listed as `worker_id` on the Access application's `preview_worker` destination. |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN` | Full HTTPS origin from the Cloudflare Zero Trust team settings. |
 
-List reusable policy IDs:
+The deploy workflow reads the shared Access application. The preview token needs Workers Scripts, D1, and R2 edit permissions, plus Access read permission. Keep Access edit permission while close cleanup and the sweep still need to remove legacy per-PR Access applications.
 
-```bash
-curl --fail-with-body --silent --show-error \
-  --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-  "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/access/policies" \
-  | jq '.result[] | { id, name, decision }'
-```
-
-List Cloudflare Access identity-provider IDs:
-
-```bash
-curl --fail-with-body --silent --show-error \
-  --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-  "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/access/identity_providers" \
-  | jq '.result[] | { id, name, type }'
-```
-
-The selected Cloudflare token needs the existing Workers Scripts, D1, and R2 edit permissions plus the account-level **Access: Apps and Policies Write** permission. Scope the token to only the Cloudflare account used for previews. The reusable policy itself remains operator-managed; workflows only link it to and unlink it from per-PR applications.
-
-Libroo's `server/middleware/preview-access.ts` is defense in depth behind Cloudflare's edge enforcement. It is enabled only when `NUXT_CLOUDFLARE_PREVIEW=true`, validates `Cf-Access-Jwt-Assertion` against the team domain's JWKS and the generated application's audience, and returns `403` for absent or invalid tokens. It returns `503` if a preview build somehow lacks its Access configuration. Production and self-hosted deployments do not enable this middleware path.
+Libroo's `server/middleware/preview-access.ts` is defense in depth behind Cloudflare's edge enforcement. It is enabled only when `NUXT_CLOUDFLARE_PREVIEW=true`, validates `Cf-Access-Jwt-Assertion` against the team domain's JWKS and the shared preview application's audience, and returns `403` for absent or invalid tokens. It returns `503` if a preview build somehow lacks its Access configuration. Production and self-hosted deployments do not enable this middleware path.
 
 #### Cost and Quota Safeguards
 
-One open same-repository PR consumes one Access application, one Worker, one D1 database, and one R2 bucket. The expected steady state is therefore one complete resource set per open same-repository PR.
+Each open same-repository PR uses one named Worker Preview, one D1 database, and one R2 bucket. All PRs share the same Access application.
 
-Set `PREVIEW_CONCURRENT_LIMIT` as a variable on the `preview` GitHub Environment to lower or raise the D1/R2 ceiling; the default workflow value is `10`. Before creating anything, the deploy workflow counts existing `libroo-preview-` D1 databases and R2 buckets. It fails with a remediation message when either resource type would exceed the ceiling. Updating an already-provisioned PR remains allowed at the ceiling. Workers and Access applications are not independently counted by this gate; close cleanup and the orphan sweep inventory all four resource types so incomplete or leaked sets are still removed.
+Set `PREVIEW_CONCURRENT_LIMIT` as a variable on the `preview` GitHub Environment to lower or raise the D1/R2 ceiling; the default workflow value is `10`. Before creating anything, the deploy workflow counts existing `libroo-preview-` D1 databases and R2 buckets. It fails with a remediation message when either resource type would exceed the ceiling. Updating an already-provisioned PR remains allowed at the ceiling. Close cleanup and the orphan sweep also remove legacy Workers and Access applications.
 
 Current Cloudflare allowances should be checked before changing the ceiling:
 
 - [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) measures rows read, rows written, and total storage across the account. The Workers Free allowance currently includes 5 million rows read per day, 100,000 rows written per day, and 5 GB total storage. Empty databases still consume a small amount of storage, and preview migrations count as usage.
 - [R2 pricing](https://developers.cloudflare.com/r2/pricing/) currently includes 10 GB-month of Standard storage, 1 million Class A operations, and 10 million Class B operations per month. Uploads, object listings during cleanup, and test traffic share those account-wide allowances.
 - [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) currently include 100,000 requests per day on the Free plan. Preview Workers share the account limit; they do not each receive a separate allowance.
-- [Cloudflare One account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) currently allow 500 Access applications by default. Cleanup and sweeping prevent disposable preview applications from accumulating toward that account-wide limit.
+- [Cloudflare One account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) currently allow 500 Access applications by default. Native PR Previews share a single Access application.
 
-The daily orphan sweep is the quota backstop behind close-event cleanup. In a healthy steady state, every preview Worker, Access application, D1 database, and R2 bucket maps to an open pull request. D1 and R2 counts stay at or below the configured ceiling; orphan count across every resource type should normally be zero.
+The daily orphan sweep is the quota backstop behind close-event cleanup. In a healthy steady state, every named PR Preview, preview D1 database, and preview R2 bucket maps to an open pull request. D1 and R2 counts stay at or below the configured ceiling; orphan count across every resource type should normally be zero.
 
 #### Preview Limitations
 
@@ -597,6 +565,8 @@ Manual cleanup for PR `123`:
 export CLOUDFLARE_API_TOKEN=...
 export CLOUDFLARE_ACCOUNT_ID=...
 
+node scripts/preview/worker-previews.mjs delete pr-123
+
 # If the bucket contains known objects, delete them first.
 pnpm exec wrangler r2 object delete libroo-preview-pr-123/path/to/object
 pnpm exec wrangler r2 bucket delete libroo-preview-pr-123
@@ -604,7 +574,7 @@ pnpm exec wrangler r2 bucket delete libroo-preview-pr-123
 pnpm exec wrangler d1 delete libroo-preview-pr-123 --skip-confirmation
 node scripts/preview/worker-delete.mjs libroo-pr-123
 
-# Find and delete a leaked Access application.
+# Find and delete a legacy per-PR Access application.
 curl --fail-with-body --silent --show-error \
   --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
   "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/access/apps" \
@@ -675,12 +645,11 @@ uniquely named route on an unused hostname beneath the custom domain. This
 proves zone-level Workers Routes Write access without changing the production
 hostname.
 
-Separately, retain the `preview` GitHub Environment with preview-scoped
-`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-`NUXT_BETTER_AUTH_SECRET`, and `NUXT_OPEN_LIBRARY_CONTACT_EMAIL`, plus the `CLOUDFLARE_ACCESS_IDP_ID`,
-`CLOUDFLARE_ACCESS_POLICY_ID`, and `CLOUDFLARE_ACCESS_TEAM_DOMAIN` variables
-documented above. Do not put `NUXT_PLUNK_API_KEY`, the production Better Auth
-secret, or production resource IDs in the preview Environment. No preview
+Retain the `preview` GitHub Environment with a dedicated `CLOUDFLARE_API_TOKEN`,
+the account ID for `libroo-production`, and the preview values for
+`NUXT_BETTER_AUTH_SECRET` and `NUXT_OPEN_LIBRARY_CONTACT_EMAIL`. Set the Access
+variables documented above. Do not put `NUXT_PLUNK_API_KEY`, the production
+Better Auth secret, or production storage IDs in the preview Environment. No preview
 workflow may reference the `production` Environment.
 
 The Cloudflare deploy workflow syncs `NUXT_BETTER_AUTH_SECRET`, `NUXT_OIDC_CLIENT_SECRET` when enabled, `NUXT_PLUNK_API_KEY`,

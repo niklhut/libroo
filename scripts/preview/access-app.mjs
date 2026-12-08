@@ -1,13 +1,9 @@
 const command = process.argv[2]
 const applicationName = process.argv[3]
-const hostname = process.argv[4]
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
-const identityProviderId = process.env.CLOUDFLARE_ACCESS_IDP_ID
-const policyId = process.env.CLOUDFLARE_ACCESS_POLICY_ID
 const apiBase = `https://api.cloudflare.com/client/v4/accounts/${accountId}/access/apps`
 const previewNamePattern = /^libroo-preview-pr-\d+$/
-const previewHostnamePattern = /^libroo-pr-\d+\.[a-z0-9-]+\.workers\.dev$/
 
 if (!accountId || !apiToken) {
   throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required')
@@ -47,56 +43,37 @@ async function listApplications() {
   }
 }
 
-async function upsertApplication() {
-  if (!policyId) {
-    throw new Error('CLOUDFLARE_ACCESS_POLICY_ID is required')
-  }
-  if (!identityProviderId) {
-    throw new Error('CLOUDFLARE_ACCESS_IDP_ID is required')
-  }
-  if (!previewNamePattern.test(applicationName)) {
-    throw new Error(`Unsafe preview Access application name: ${applicationName}`)
-  }
-  if (!previewHostnamePattern.test(hostname)) {
-    throw new Error(`Unsafe preview Access hostname: ${hostname}`)
+async function readPreviewAudience() {
+  const appId = process.env.CLOUDFLARE_PREVIEW_ACCESS_APP_ID
+  const workerId = process.env.CLOUDFLARE_PREVIEW_WORKER_ID
+  if (!appId || !workerId) {
+    throw new Error('CLOUDFLARE_PREVIEW_ACCESS_APP_ID and CLOUDFLARE_PREVIEW_WORKER_ID are required')
   }
 
-  const existing = (await listApplications())
-    .filter(application => application.name === applicationName)
-  if (existing.length > 1) {
-    throw new Error(`Multiple Access applications are named ${applicationName}`)
+  const workerResponse = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/workers/${encodeURIComponent(workerId)}`,
+    {
+      signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: `Bearer ${apiToken}` }
+    }
+  )
+  const worker = await workerResponse.json()
+  if (!workerResponse.ok || !worker.success || worker.result?.name !== 'libroo-production') {
+    throw new Error('CLOUDFLARE_PREVIEW_WORKER_ID must identify the existing libroo-production Worker')
   }
 
-  const payload = {
-    name: applicationName,
-    type: 'self_hosted',
-    domain: hostname,
-    destinations: [{ type: 'public', uri: hostname }],
-    policies: [{ id: policyId, precedence: 1 }],
-    allowed_idps: [identityProviderId],
-    auto_redirect_to_identity: true,
-    app_launcher_visible: false,
-    http_only_cookie_attribute: true,
-    same_site_cookie_attribute: 'lax',
-    session_duration: '24h',
-    skip_interstitial: true
+  const { result: application } = await cloudflareRequest(`/${encodeURIComponent(appId)}`)
+  if (
+    application.type !== 'self_hosted'
+    || application.destinations?.length !== 1
+    || application.destinations[0].type !== 'preview_worker'
+    || application.destinations[0].worker_id !== workerId
+    || !application.aud
+  ) {
+    throw new Error('The Access application must protect only Previews of the configured Worker')
   }
-  const body = existing.length === 1
-    ? await cloudflareRequest(`/${existing[0].id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload)
-      })
-    : await cloudflareRequest('', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      })
 
-  process.stdout.write(JSON.stringify({
-    id: body.result.id,
-    name: body.result.name,
-    domain: body.result.domain,
-    audience: body.result.aud
-  }))
+  process.stdout.write(application.aud)
 }
 
 async function deleteApplication() {
@@ -129,8 +106,8 @@ async function listPreviewApplications() {
 }
 
 switch (command) {
-  case 'upsert':
-    await upsertApplication()
+  case 'preview-audience':
+    await readPreviewAudience()
     break
   case 'delete':
     await deleteApplication()
@@ -139,5 +116,5 @@ switch (command) {
     await listPreviewApplications()
     break
   default:
-    throw new Error('Usage: access-app.mjs <upsert|delete|list> [name] [hostname]')
+    throw new Error('Usage: access-app.mjs <preview-audience|delete|list> [name]')
 }

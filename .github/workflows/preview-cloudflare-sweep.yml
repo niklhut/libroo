@@ -78,7 +78,9 @@ jobs:
               if (match) console.log(`libroo-preview-pr-${match[1]}`)
             }
           ' "${RUNNER_TEMP}/workers.json" > "${RUNNER_TEMP}/worker-preview.txt"
+          node scripts/preview/worker-previews.mjs list > "${RUNNER_TEMP}/native-previews.txt"
           cat \
+            "${RUNNER_TEMP}/native-previews.txt" \
             "${RUNNER_TEMP}/d1-preview.txt" \
             "${RUNNER_TEMP}/r2-preview.txt" \
             "${RUNNER_TEMP}/access-preview.txt" \
@@ -128,6 +130,14 @@ jobs:
             fi
 
             echo "Deleting orphaned resources for PR #${pr_number}."
+            preview="pr-${pr_number}"
+            if ! node scripts/preview/worker-previews.mjs delete "${preview}"; then
+              failures+=("Worker Preview ${preview}")
+              continue
+            fi
+            if grep -Fxq "${resource}" "${RUNNER_TEMP}/native-previews.txt"; then
+              deleted+=("Worker Preview ${preview}")
+            fi
             worker="libroo-pr-${pr_number}"
             worker_safe=false
             if worker_output="$(node scripts/preview/worker-delete.mjs "${worker}" 2>&1)"; then
