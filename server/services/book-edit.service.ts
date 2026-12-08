@@ -43,6 +43,12 @@ export const makeBookEditService = Effect.gen(function* () {
       }
       return yield* books.getUserBookWithDetails(userBookId, userId)
     }),
+    previewDetails: (userId: string, userBookId: string, isbn: string) => Effect.gen(function* () {
+      yield* books.getUserBookWithDetails(userBookId, userId)
+      return yield* provider.lookupByISBN(normalizeIsbnIdentity(isbn)).pipe(
+        Effect.catchTag('OpenLibraryBookNotFoundError', () => Effect.succeed(null))
+      )
+    }),
     previewCover: (userId: string, userBookId: string, isbn: string) => Effect.gen(function* () {
       yield* books.getUserBookWithDetails(userBookId, userId)
       const image = yield* provider.fetchCoverImage(normalizeIsbnIdentity(isbn), 'L')

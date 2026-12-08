@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
 import { z } from 'zod'
-import type { BookDetails, BookLookupResult } from '~~/shared/types/book'
+import type { BookDetails } from '~~/shared/types/book'
 import { bookEditSchema, MANUAL_COVER_MAX_BYTES, type BookEditSchema } from '~~/shared/utils/schemas'
+import type { OpenLibraryBookData } from '~~/shared/types/open-library'
 import { isValidIsbn } from '~~/shared/utils/isbn'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -129,18 +130,30 @@ async function findDetails() {
   const current = version
   findingDetails.value = true
   try {
-    const result = await $fetch<BookLookupResult>('/api/books/lookup', { method: 'POST', body: { isbn } })
+    const result = await $fetch<OpenLibraryBookData | null>(`/api/books/${props.book.id}/details-preview`, { method: 'POST', body: { isbn } })
     if (current !== version || !open.value || isbn !== state.isbn) return
-    if (!result.found) {
+    if (!result) {
       notify({ title: 'No matching details found', color: 'warning' })
       return
     }
-    if (!state.title.trim()) state.title = result.title || ''
-    if (!state.authors.some(author => author.trim())) state.authors = result.authors?.length ? result.authors : [result.author || '']
-    if (!state.publisher.trim()) state.publisher = result.publishers?.join(', ') || ''
-    if (!state.publishDate.trim()) state.publishDate = result.publishDate || ''
-    if (!state.numberOfPages) state.numberOfPages = result.numberOfPages || null
-    if (!state.description.trim()) state.description = result.description || ''
+    const details = {
+      title: state.title.trim() ? '' : result.title,
+      authors: state.authors.some(author => author.trim()) ? [] : result.authors,
+      publisher: state.publisher.trim() ? '' : result.publishers?.join(', '),
+      publishDate: state.publishDate.trim() ? '' : result.publishDate,
+      numberOfPages: state.numberOfPages ? null : result.numberOfPages,
+      description: state.description.trim() ? '' : result.description
+    }
+    if (!details.title && !details.authors.length && !details.publisher && !details.publishDate && !details.numberOfPages && !details.description) {
+      notify({ title: 'No missing details available', description: 'Open Library returned no values for the empty fields.', color: 'warning' })
+      return
+    }
+    if (details.title) state.title = details.title
+    if (details.authors.length) state.authors = details.authors
+    if (details.publisher) state.publisher = details.publisher
+    if (details.publishDate) state.publishDate = details.publishDate
+    if (details.numberOfPages) state.numberOfPages = details.numberOfPages
+    if (details.description) state.description = details.description
     notify({ title: 'Lookup complete', description: 'Available details filled empty fields. Existing values were kept.', color: 'success' })
   } catch (error) {
     notify({ title: 'Could not find details', description: errorMessage(error), color: 'error' })
@@ -194,6 +207,7 @@ async function save(event: FormSubmitEvent<BookEditSchema>) {
           <UFormField
             label="Authors"
             name="authors"
+            :error-pattern="/^authors\./"
             required
             description="One name per row, in the order you want displayed."
           >

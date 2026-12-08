@@ -13,7 +13,10 @@ function setup() {
   const books = { getUserBookWithDetails: vi.fn(() => Effect.succeed(current)) }
   const edits = { isCoverReferenced: vi.fn(() => Effect.succeed(false)), replace: vi.fn(() => Effect.succeed(true)) }
   const storage = { putCoverImage: vi.fn(() => Effect.succeed({ pathname: 'new.webp' })), delete: vi.fn(() => Effect.void) }
-  const provider = { fetchCoverImage: vi.fn(() => Effect.succeed(null as ArrayBuffer | null)) }
+  const provider = {
+    fetchCoverImage: vi.fn(() => Effect.succeed(null as ArrayBuffer | null)),
+    lookupByISBN: vi.fn(() => Effect.succeed({ title: 'Preview title', description: 'Work description' }))
+  }
   const run = <A>(operation: (service: BookEditService['Service']) => Effect.Effect<A, unknown, unknown>) => Effect.runPromise(Effect.flatMap(BookEditService, operation).pipe(
     Effect.provide(BookEditServiceLive),
     Effect.provide(Layer.succeed(BookEditRepository, edits)),
@@ -78,6 +81,22 @@ describe('book editing', () => {
     current.readingProgress = { status: 'reading', currentPage: 50, progressPercent: null, startedAt: null, finishedAt: null }
     await expect(run(service => service.save('owner', 'entry', { ...input, numberOfPages: 20 }))).rejects.toThrow('Page count must be at least your current page')
     expect(edits.replace).not.toHaveBeenCalled()
+  })
+
+  it('looks up full ISBN details without saving a book', async () => {
+    const { run, provider, edits } = setup()
+    expect(await run(service => service.previewDetails('owner', 'entry', '0-441-17271-7'))).toMatchObject({
+      description: 'Work description'
+    })
+    expect(provider.lookupByISBN).toHaveBeenCalledWith('9780441172719')
+    expect(edits.replace).not.toHaveBeenCalled()
+  })
+
+  it('checks ownership before looking up ISBN details', async () => {
+    const { run, provider, books } = setup()
+    books.getUserBookWithDetails.mockImplementation(() => Effect.fail(new BookNotFoundError({ bookId: 'entry' })) as never)
+    await expect(run(service => service.previewDetails('other', 'entry', '9780441172719'))).rejects.toThrow()
+    expect(provider.lookupByISBN).not.toHaveBeenCalled()
   })
 
   it('previews a cover without writing a blob or changing the book', async () => {
