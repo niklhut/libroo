@@ -91,6 +91,7 @@ interface OpenLibraryWorksApiResponse {
 export interface OpenLibraryRepositoryInterface {
   // The interactive core path deliberately performs only this ISBN search request.
   lookupCoreByISBN: (isbn: string) => Effect.Effect<OpenLibraryBookData, OpenLibraryBookNotFoundError | OpenLibraryApiError, HttpClientType.HttpClient>
+  lookupEditionByISBN: (isbn: string) => Effect.Effect<OpenLibraryBookData, OpenLibraryBookNotFoundError | OpenLibraryApiError, HttpClientType.HttpClient>
   lookupByISBN: (isbn: string, priority?: OpenLibraryRequestPriority) => Effect.Effect<OpenLibraryBookData, OpenLibraryBookNotFoundError | OpenLibraryApiError, HttpClientType.HttpClient>
   /** Batch edition metadata only; skips author fallback and work hydration. */
   lookupCoreByISBNs: (isbns: string[], priority?: OpenLibraryRequestPriority) => Effect.Effect<Map<string, OpenLibraryBookData>, OpenLibraryApiError, HttpClientType.HttpClient>
@@ -502,6 +503,29 @@ export const OpenLibraryRepositoryLive = Layer.effect(
         return booksByIsbn
       })
 
+    const lookupEditionByISBN = (isbn: string) =>
+      Effect.gen(function* () {
+        const normalizedISBN = normalizeISBN(isbn)
+        const apiBase = getOpenLibraryApiBase()
+        const coversBase = getOpenLibraryCoversBase()
+        const details = yield* fetchJson<OpenLibraryBookDetails>(
+          `${apiBase}/isbn/${encodeURIComponent(normalizedISBN)}.json`,
+          acquireSlot('interactive'),
+          'metadata'
+        ).pipe(
+          Effect.catch((error): Effect.Effect<never, OpenLibraryBookNotFoundError | OpenLibraryApiError> => {
+            if (error instanceof OpenLibraryApiError && error.status === 404) {
+              return Effect.fail(new OpenLibraryBookNotFoundError({
+                isbn: normalizedISBN,
+                message: 'Open Library has no edition record for this ISBN'
+              }))
+            }
+            return Effect.fail(error)
+          })
+        )
+        return mapOpenLibraryEditionDetails(details, normalizedISBN, coversBase)
+      })
+
     const lookupCoreByISBN = (isbn: string) =>
       Effect.gen(function* () {
         const normalizedISBN = normalizeISBN(isbn)
@@ -523,22 +547,7 @@ export const OpenLibraryRepositoryLive = Layer.effect(
 
         // Search can identify the matching work ISBN without returning its
         // nested edition. Fall back to the ISBN endpoint only for that miss.
-        const details = yield* fetchJson<OpenLibraryBookDetails>(
-          `${apiBase}/isbn/${encodeURIComponent(normalizedISBN)}.json`,
-          acquireSlot('interactive'),
-          'metadata'
-        ).pipe(
-          Effect.catch((error): Effect.Effect<never, OpenLibraryBookNotFoundError | OpenLibraryApiError> => {
-            if (error instanceof OpenLibraryApiError && error.status === 404) {
-              return Effect.fail(new OpenLibraryBookNotFoundError({
-                isbn: normalizedISBN,
-                message: 'Open Library has no edition record for this ISBN'
-              }))
-            }
-            return Effect.fail(error)
-          })
-        )
-        return mapOpenLibraryEditionDetails(details, normalizedISBN, coversBase)
+        return yield* lookupEditionByISBN(normalizedISBN)
       })
 
     // Complete a persisted core payload without repeating its edition request.
@@ -682,6 +691,7 @@ export const OpenLibraryRepositoryLive = Layer.effect(
 
     return {
       lookupCoreByISBN,
+      lookupEditionByISBN,
       lookupCoreByISBNs,
       enrichMetadata,
       lookupByISBNs,

@@ -1,7 +1,7 @@
 import { Context, Data, Effect, Layer } from 'effect'
 import { BookEditRepository } from '../repositories/book-edit.repository'
 import { BookRepository } from '../repositories/book.repository'
-import { OpenLibraryRepository } from '../repositories/openLibrary.repository'
+import { OpenLibraryApiError, OpenLibraryRepository } from '../repositories/openLibrary.repository'
 import { decodeCoverImage, InvalidManualCoverError, InvalidReadingProgressError } from './book.service'
 import { deleteBlob, putCoverImage } from './storage.service'
 import { detectImageContentType, UNKNOWN_IMAGE_CONTENT_TYPE } from '../../shared/utils/image-content-type'
@@ -45,9 +45,28 @@ export const makeBookEditService = Effect.gen(function* () {
     }),
     previewDetails: (userId: string, userBookId: string, isbn: string) => Effect.gen(function* () {
       yield* books.getUserBookWithDetails(userBookId, userId)
-      return yield* provider.lookupByISBN(normalizeIsbnIdentity(isbn)).pipe(
-        Effect.catchTag('OpenLibraryBookNotFoundError', () => Effect.succeed(null))
+      const normalizedIsbn = normalizeIsbnIdentity(isbn)
+      const cached = yield* books.findByIsbn(normalizedIsbn)
+      const fresh = yield* provider.lookupEditionByISBN(normalizedIsbn).pipe(
+        Effect.flatMap(edition => provider.enrichMetadata(edition, 'interactive')),
+        Effect.catchTag('OpenLibraryBookNotFoundError', () => Effect.succeed(null)),
+        Effect.catchTag('OpenLibraryApiError', error => Effect.logWarning('ISBN details preview failed', error.message).pipe(
+          Effect.flatMap(() => cached
+            ? Effect.succeed(null)
+            : Effect.fail(new OpenLibraryApiError({ message: 'Open Library is temporarily unavailable. Try again in a moment.' })))
+        ))
       )
+      if (fresh) return { ...fresh, description: fresh.description || cached?.description, fromCache: false }
+      if (!cached) return null
+      return {
+        title: cached.title,
+        authors: cached.authors.map(author => author.name),
+        publishers: cached.publishers?.split(', '),
+        publishDate: cached.publishDate,
+        numberOfPages: cached.numberOfPages,
+        description: cached.description,
+        fromCache: true
+      }
     }),
     previewCover: (userId: string, userBookId: string, isbn: string) => Effect.gen(function* () {
       yield* books.getUserBookWithDetails(userBookId, userId)

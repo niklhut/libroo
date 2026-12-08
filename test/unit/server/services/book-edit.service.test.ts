@@ -2,20 +2,24 @@ import { Effect, Layer } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { BookEditService, BookEditServiceLive } from '../../../../server/services/book-edit.service'
 import { BookEditRepository } from '../../../../server/repositories/book-edit.repository'
-import { BookNotFoundError, BookRepository } from '../../../../server/repositories/book.repository'
-import { OpenLibraryRepository } from '../../../../server/repositories/openLibrary.repository'
+import { BookNotFoundError, BookRepository, type Book } from '../../../../server/repositories/book.repository'
+import { OpenLibraryApiError, OpenLibraryRepository } from '../../../../server/repositories/openLibrary.repository'
 import { StorageService } from '../../../../server/services/storage.service'
 import { bookEditSchema } from '../../../../shared/utils/schemas'
 import type { BookDetails } from '../../../../shared/types/book'
 
 function setup() {
   const current = { id: 'entry', bookId: 'old-book', title: 'Original', coverPath: 'old.webp' } as BookDetails
-  const books = { getUserBookWithDetails: vi.fn(() => Effect.succeed(current)) }
+  const books = {
+    getUserBookWithDetails: vi.fn(() => Effect.succeed(current)),
+    findByIsbn: vi.fn(() => Effect.succeed(null as Book | null))
+  }
   const edits = { isCoverReferenced: vi.fn(() => Effect.succeed(false)), replace: vi.fn(() => Effect.succeed(true)) }
   const storage = { putCoverImage: vi.fn(() => Effect.succeed({ pathname: 'new.webp' })), delete: vi.fn(() => Effect.void) }
   const provider = {
     fetchCoverImage: vi.fn(() => Effect.succeed(null as ArrayBuffer | null)),
-    lookupByISBN: vi.fn(() => Effect.succeed({ title: 'Preview title', description: 'Work description' }))
+    lookupEditionByISBN: vi.fn(() => Effect.succeed({ title: 'Preview title' })),
+    enrichMetadata: vi.fn(() => Effect.succeed({ title: 'Preview title', description: 'Work description' }))
   }
   const run = <A>(operation: (service: BookEditService['Service']) => Effect.Effect<A, unknown, unknown>) => Effect.runPromise(Effect.flatMap(BookEditService, operation).pipe(
     Effect.provide(BookEditServiceLive),
@@ -88,7 +92,19 @@ describe('book editing', () => {
     expect(await run(service => service.previewDetails('owner', 'entry', '0-441-17271-7'))).toMatchObject({
       description: 'Work description'
     })
-    expect(provider.lookupByISBN).toHaveBeenCalledWith('9780441172719')
+    expect(provider.lookupEditionByISBN).toHaveBeenCalledWith('9780441172719')
+    expect(edits.replace).not.toHaveBeenCalled()
+  })
+
+  it('uses the cached catalog description when Open Library is unavailable without saving a book', async () => {
+    const { run, provider, books, edits } = setup()
+    books.findByIsbn.mockReturnValue(Effect.succeed({
+      title: 'Cached title', authors: [], description: 'Cached description'
+    } as unknown as Book))
+    provider.lookupEditionByISBN.mockReturnValue(Effect.fail(new OpenLibraryApiError({ message: 'Timeout' })) as never)
+    expect(await run(service => service.previewDetails('owner', 'entry', '9780441172719'))).toMatchObject({
+      description: 'Cached description', fromCache: true
+    })
     expect(edits.replace).not.toHaveBeenCalled()
   })
 
@@ -96,7 +112,7 @@ describe('book editing', () => {
     const { run, provider, books } = setup()
     books.getUserBookWithDetails.mockImplementation(() => Effect.fail(new BookNotFoundError({ bookId: 'entry' })) as never)
     await expect(run(service => service.previewDetails('other', 'entry', '9780441172719'))).rejects.toThrow()
-    expect(provider.lookupByISBN).not.toHaveBeenCalled()
+    expect(provider.lookupEditionByISBN).not.toHaveBeenCalled()
   })
 
   it('previews a cover without writing a blob or changing the book', async () => {

@@ -3,7 +3,6 @@ import type { FormSubmitEvent } from '@nuxt/ui'
 import { z } from 'zod'
 import type { BookDetails } from '~~/shared/types/book'
 import { bookEditSchema, MANUAL_COVER_MAX_BYTES, type BookEditSchema } from '~~/shared/utils/schemas'
-import type { OpenLibraryBookData } from '~~/shared/types/open-library'
 import { isValidIsbn } from '~~/shared/utils/isbn'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -130,7 +129,7 @@ async function findDetails() {
   const current = version
   findingDetails.value = true
   try {
-    const result = await $fetch<OpenLibraryBookData | null>(`/api/books/${props.book.id}/details-preview`, { method: 'POST', body: { isbn } })
+    const result = await $fetch(`/api/books/${props.book.id}/details-preview`, { method: 'POST', body: { isbn } })
     if (current !== version || !open.value || isbn !== state.isbn) return
     if (!result) {
       notify({ title: 'No matching details found', color: 'warning' })
@@ -154,7 +153,7 @@ async function findDetails() {
     if (details.publishDate) state.publishDate = details.publishDate
     if (details.numberOfPages) state.numberOfPages = details.numberOfPages
     if (details.description) state.description = details.description
-    notify({ title: 'Lookup complete', description: 'Available details filled empty fields. Existing values were kept.', color: 'success' })
+    notify({ title: 'Lookup complete', description: result.fromCache ? 'Available details came from the local catalog.' : 'Available details filled empty fields. Existing values were kept.', color: 'success' })
   } catch (error) {
     notify({ title: 'Could not find details', description: errorMessage(error), color: 'error' })
   } finally { findingDetails.value = false }

@@ -66,6 +66,13 @@ const server = createServer((request, response) => {
     return
   }
 
+  const isbnMatch = url.pathname.match(/^\/isbn\/(\d{13})\.json$/)
+  const edition = isbnMatch ? books[isbnMatch[1]] : null
+  if (edition) {
+    sendJson(response, edition)
+    return
+  }
+
   const workMatch = url.pathname.match(/^\/works\/OL-E2E-(\d+)W\.json$/)
   if (workMatch) {
     const workIndex = Number.parseInt(workMatch[1], 10)
