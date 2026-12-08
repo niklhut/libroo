@@ -45,9 +45,18 @@ async function listPreviews() {
 
 if (command === 'list') {
   await listPreviews()
-} else if (command === 'delete' && previewNamePattern.test(previewName)) {
+} else if (!previewNamePattern.test(previewName)) {
+  throw new Error('Expected a Worker Preview name in the form pr-<number>')
+} else if (command === 'delete') {
   const result = await previewRequest(`/${previewName}`, 'DELETE')
   console.log(result ? `Deleted Worker Preview ${previewName}` : `Worker Preview ${previewName} is already absent`)
+} else if (command === 'verify-url') {
+  const expectedUrl = process.argv[4]
+  const { result: preview } = await previewRequest(`/${previewName}`, 'GET')
+  if (!expectedUrl || !preview.urls?.some(url => new URL(url).origin === expectedUrl)) {
+    throw new Error(`Cloudflare did not return the expected workers.dev URL for ${previewName}`)
+  }
+  console.log(`Verified Worker Preview URL: ${expectedUrl}`)
 } else {
-  throw new Error('Usage: worker-previews.mjs <list|delete> [pr-number]')
+  throw new Error('Usage: worker-previews.mjs <list|delete|verify-url> [pr-number] [url]')
 }

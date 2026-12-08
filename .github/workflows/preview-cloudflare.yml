@@ -287,15 +287,9 @@ jobs:
             NUXT_OPEN_LIBRARY_CONTACT_EMAIL: process.env.NUXT_OPEN_LIBRARY_CONTACT_EMAIL
           }))
           NODE
-          pnpm --silent exec wrangler preview --name "${PREVIEW_NAME}" --ignore-base-config --json \
-            --config .output/server/wrangler-preview.json --secrets-file "${secrets_file}" \
-            > "${RUNNER_TEMP}/libroo-preview-deployment.json"
-          node -e '
-            const { preview } = require(process.argv[1])
-            if (!preview?.urls?.some(url => new URL(url).origin === process.env.PREVIEW_URL)) {
-              throw new Error("Cloudflare did not return the expected workers.dev Preview URL")
-            }
-          ' "${RUNNER_TEMP}/libroo-preview-deployment.json"
+          pnpm exec wrangler preview --name "${PREVIEW_NAME}" --ignore-base-config \
+            --config .output/server/wrangler-preview.json --secrets-file "${secrets_file}"
+          node scripts/preview/worker-previews.mjs verify-url "${PREVIEW_NAME}" "${PREVIEW_URL}"
 
       - name: Publish preview status
         if: always()
