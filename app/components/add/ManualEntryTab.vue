@@ -236,9 +236,13 @@ defineExpose({ reset })
         />
       </UFormField>
 
-      <div class="space-y-2">
-        <div class="flex items-center justify-between gap-3">
-          <label class="text-sm font-medium">Authors</label>
+      <UFormField
+        label="Authors"
+        name="authors"
+        :error-pattern="/^authors\./"
+        required
+      >
+        <template #hint>
           <UButton
             type="button"
             color="neutral"
@@ -249,31 +253,30 @@ defineExpose({ reset })
           >
             Author
           </UButton>
-        </div>
-        <UFormField name="authors">
-          <div class="space-y-2">
-            <div
-              v-for="(_, index) in formState.authors"
-              :key="index"
-              class="flex gap-2"
-            >
-              <UInput
-                v-model="formState.authors[index]"
-                class="min-w-0 flex-1"
-                :placeholder="index === 0 ? 'Author name' : 'Additional author'"
-              />
-              <UButton
-                type="button"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-x"
-                :aria-label="`Remove author ${index + 1}`"
-                @click="removeAuthor(index)"
-              />
-            </div>
+        </template>
+
+        <div class="space-y-2">
+          <div
+            v-for="(_, index) in formState.authors"
+            :key="index"
+            class="flex gap-2"
+          >
+            <UInput
+              v-model="formState.authors[index]"
+              class="min-w-0 flex-1"
+              :placeholder="index === 0 ? 'Author name' : 'Additional author'"
+            />
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              :aria-label="`Remove author ${index + 1}`"
+              @click="removeAuthor(index)"
+            />
           </div>
-        </UFormField>
-      </div>
+        </div>
+      </UFormField>
 
       <div class="grid gap-4 sm:grid-cols-2">
         <UFormField
