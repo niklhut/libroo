@@ -9,7 +9,15 @@ import { runEffect } from '../utils/effect'
 const BOOKS_RATE_LIMIT_PATHS = new Set(['/api/books/lookup', '/api/books', '/api/books/bulk-lookup', '/api/books/enrichment/run', '/api/books/enrichment/run-batch', '/api/books/enrichment/batch'])
 
 export function shouldEnforceRateLimit(event: { method?: string, path?: string }) {
-  return event.method === 'POST' && BOOKS_RATE_LIMIT_PATHS.has(event.path ?? '')
+  return event.method === 'POST' && isRateLimitedPath(getRateLimitPath(event.path))
+}
+
+function getRateLimitPath(path = '') {
+  return (path.split('?', 1)[0] ?? '').replace(/\/+$/, '')
+}
+
+function isRateLimitedPath(path: string) {
+  return BOOKS_RATE_LIMIT_PATHS.has(path) || /^\/api\/books\/[^/]+\/(?:cover|details)-preview$/.test(path)
 }
 
 export function getBooksRateLimitKey(event: Parameters<typeof getRequestIP>[0], userId?: string) {
@@ -32,11 +40,12 @@ export function getBooksRateLimitKey(event: Parameters<typeof getRequestIP>[0], 
 }
 
 export default defineEventHandler(async (event) => {
-  if (!shouldEnforceRateLimit(event)) return
+  const path = getRateLimitPath(event.path)
+  if (event.method !== 'POST' || !isRateLimitedPath(path)) return
 
-  const config = event.path === '/api/books/bulk-lookup'
+  const config = path === '/api/books/bulk-lookup'
     ? getBulkLookupRateLimitConfig()
-    : event.path === '/api/books/enrichment/run' || event.path === '/api/books/enrichment/run-batch' || event.path === '/api/books/enrichment/batch'
+    : path === '/api/books/enrichment/run' || path === '/api/books/enrichment/run-batch' || path === '/api/books/enrichment/batch'
       ? getBooksEnrichmentRateLimitConfig()
       : getBooksRateLimitConfig()
   if (!config.enabled) return

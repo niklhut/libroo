@@ -624,3 +624,17 @@ export const removeBookSchema = z.object({
 })
 
 export type RemoveBookSchema = z.infer<typeof removeBookSchema>
+
+export const bookEditSchema = z.object({
+  title: manualBookCreateSchema.shape.title.optional(),
+  authors: manualBookCreateSchema.shape.authors.optional(),
+  isbn: manualBookCreateSchema.shape.isbn.optional(),
+  publishDate: manualBookCreateSchema.shape.publishDate.removeDefault().optional(),
+  publisher: manualBookCreateSchema.shape.publisher.removeDefault().optional(),
+  numberOfPages: manualBookCreateSchema.shape.numberOfPages.removeDefault(),
+  coverImage: manualBookCreateSchema.shape.coverImage,
+  expectedBookId: z.string().min(1),
+  description: trimmedNullableString(20000, 'Description').optional(),
+  removeCover: z.boolean().default(false)
+}).refine(value => !(value.removeCover && value.coverImage), { message: 'Choose a cover or remove it, not both', path: ['coverImage'] })
+export type BookEditSchema = z.infer<typeof bookEditSchema>

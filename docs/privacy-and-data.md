@@ -121,6 +121,8 @@ The library CSV export is a versioned transfer format for the current user's lib
 
 The library ZIP export contains the book records, saved descriptions, publishers, publication dates, page counts and any available stored covers. The `cover_file` column in `library.csv` identifies each book’s image in the archive. If a stored cover cannot be downloaded, the book remains in the CSV and `manifest.json` lists the missing file.
 
+Editing a saved book creates private metadata for that library entry. Other users’ shared catalog metadata is not changed. The stable library entry keeps its personal data and loans; background enrichment on the old metadata cannot overwrite the edit. Unreferenced older private metadata is removed, and replaced private cover files are cleaned up only when no book references them.
+
 CSV imports remain user-created manual records unless a trusted Libroo export points to the same Open Library edition. Metadata enrichment is disabled by default. When a user explicitly enables it, Libroo sends valid imported ISBNs to Open Library in a background job. Provider metadata is added without replacing the imported title, authors, or manual cover. The job state stores the user, imported book, ISBN, attempts, timing, and bounded diagnostic messages; it does not make the imported manual record available to other users.
 
 Key retention nuances:

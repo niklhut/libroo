@@ -51,6 +51,9 @@ describe('server/middleware/01.books-rate-limit', () => {
     const middleware = await import('../../../../server/middleware/01.books-rate-limit')
 
     expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/lookup'))).toBe(true)
+    expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/entry/cover-preview?source=edit'))).toBe(true)
+    expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/entry/details-preview/?source=edit'))).toBe(true)
+    expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/lookup?source=edit'))).toBe(true)
     expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books'))).toBe(true)
     expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/bulk-lookup'))).toBe(true)
     expect(middleware.shouldEnforceRateLimit(makeEvent('/api/books/enrichment/run'))).toBe(true)
@@ -61,7 +64,7 @@ describe('server/middleware/01.books-rate-limit', () => {
 
   it('uses the dedicated bulk lookup limit', async () => {
     const middleware = await import('../../../../server/middleware/01.books-rate-limit')
-    const event = makeEvent('/api/books/bulk-lookup')
+    const event = makeEvent('/api/books/bulk-lookup?source=edit')
 
     await middleware.default(event as never)
     expect(mocks.runEffect).toHaveBeenCalledOnce()
