@@ -1,5 +1,5 @@
 {
-  "name": "libroo-pr-42",
+  "name": "libroo-production",
   "workers_dev": true,
   "vars": {
     "NUXT_CLOUDFLARE_PREVIEW": "true",

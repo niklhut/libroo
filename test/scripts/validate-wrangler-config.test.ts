@@ -11,7 +11,8 @@ import {
 } from './helpers'
 
 const previewEnv = {
-  NUXT_CLOUDFLARE_WORKER_NAME: 'libroo-pr-42',
+  NUXT_CLOUDFLARE_WORKER_NAME: 'libroo-production',
+  PREVIEW_NAME: 'pr-42',
   NUXT_CLOUDFLARE_ACCESS_AUDIENCE: 'preview-audience',
   NUXT_CLOUDFLARE_ACCESS_TEAM_DOMAIN: 'https://team.cloudflareaccess.com',
   NUXT_CLOUDFLARE_CUSTOM_DOMAIN: '',
@@ -36,22 +37,43 @@ type WranglerConfigFixture = {
 }
 
 describe('preview Wrangler config validator', () => {
-  it('accepts an isolated preview fixture', () => {
-    const result = runScript(scriptPath('scripts/preview/validate-wrangler-config.mjs'), [
-      join(fixturesDir, 'wrangler-preview-valid.json'),
-      join(fixturesDir, 'd1-inventory.json')
-    ], { env: previewEnv })
+  it('writes isolated deployment bindings under previews', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'libroo-worker-preview-'))
+    const outputPath = join(directory, 'wrangler-preview.json')
+    try {
+      const fixturePath = join(fixturesDir, 'wrangler-preview-valid.json')
+      const result = runScript(scriptPath('scripts/preview/validate-wrangler-config.mjs'), [
+        fixturePath,
+        join(fixturesDir, 'd1-inventory.json'),
+        outputPath
+      ], { env: previewEnv })
 
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain('Preview Wrangler configuration is isolated and safe')
+      expect(result.status).toBe(0)
+      const fixture = await readJsonFile<{ vars: object, d1_databases: object[], r2_buckets: object[] }>(fixturePath)
+      expect(await readJsonFile(outputPath)).toEqual({
+        name: 'libroo-production',
+        workers_dev: false,
+        previews: {
+          vars: fixture.vars,
+          d1_databases: fixture.d1_databases,
+          r2_buckets: fixture.r2_buckets
+        }
+      })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 
   it.each([
     {
-      name: 'bad worker, D1, and R2 names',
+      name: 'wrong parent Worker',
+      env: { ...previewEnv, NUXT_CLOUDFLARE_WORKER_NAME: 'libroo-pr-42' },
+      message: 'Worker Preview must target libroo-production'
+    },
+    {
+      name: 'bad D1 and R2 names',
       env: {
         ...previewEnv,
-        NUXT_CLOUDFLARE_WORKER_NAME: 'libroo-production',
         PREVIEW_D1_DATABASE_NAME: 'libroo-production',
         NUXT_HUB_CLOUDFLARE_BUCKET_NAME: 'libroo-production-bucket'
       },

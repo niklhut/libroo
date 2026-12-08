@@ -1,11 +1,12 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 
 const configPath = process.argv[2]
 const d1InventoryPath = process.argv[3]
+const previewConfigPath = process.argv[4]
 
 if (!configPath || !d1InventoryPath) {
   throw new Error(
-    'Usage: node scripts/preview/validate-wrangler-config.mjs <wrangler-config> <d1-inventory>'
+    'Usage: node scripts/preview/validate-wrangler-config.mjs <wrangler-config> <d1-inventory> [preview-config]'
   )
 }
 
@@ -15,7 +16,8 @@ const requiredEnv = [
   'NUXT_CLOUDFLARE_ACCESS_TEAM_DOMAIN',
   'NUXT_HUB_CLOUDFLARE_DATABASE_ID',
   'NUXT_HUB_CLOUDFLARE_BUCKET_NAME',
-  'PREVIEW_D1_DATABASE_NAME'
+  'PREVIEW_D1_DATABASE_NAME',
+  'PREVIEW_NAME'
 ]
 const missingEnv = requiredEnv.filter(name => !process.env[name])
 if (missingEnv.length > 0) {
@@ -29,12 +31,16 @@ const expectedDatabaseId = process.env.NUXT_HUB_CLOUDFLARE_DATABASE_ID
 const expectedDatabaseName = process.env.PREVIEW_D1_DATABASE_NAME
 const expectedBucketName = process.env.NUXT_HUB_CLOUDFLARE_BUCKET_NAME
 const previewNamePattern = /^libroo-preview-pr-\d+$/
-const workerNamePattern = /^libroo-pr-\d+$/
+const parentWorkerName = 'libroo-production'
+const previewName = process.env.PREVIEW_NAME
 
 const errors = []
 
-if (!workerNamePattern.test(expectedWorkerName)) {
-  errors.push(`Worker name is not a preview name: ${expectedWorkerName}`)
+if (expectedWorkerName !== parentWorkerName) {
+  errors.push(`Worker Preview must target ${parentWorkerName}`)
+}
+if (!/^pr-\d+$/.test(previewName) || expectedDatabaseName !== `libroo-preview-${previewName}`) {
+  errors.push('Worker Preview and D1 must use the same PR suffix')
 }
 if (!previewNamePattern.test(expectedDatabaseName)) {
   errors.push(`D1 name is not a preview name: ${expectedDatabaseName}`)
@@ -113,6 +119,15 @@ if (errors.length > 0) {
     console.error(`- ${error}`)
   }
   process.exit(1)
+}
+
+if (previewConfigPath) {
+  const { vars, d1_databases, r2_buckets, observability, ...buildConfig } = config
+  await writeFile(previewConfigPath, JSON.stringify({
+    ...buildConfig,
+    workers_dev: false,
+    previews: { vars, d1_databases, r2_buckets, observability }
+  }))
 }
 
 console.log('Preview Wrangler configuration is isolated and safe:')
