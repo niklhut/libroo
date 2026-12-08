@@ -22,7 +22,7 @@ const isMoveToLibraryDialogOpen = ref(false)
 const bookNoteDraft = ref('')
 const loanNoteDraft = ref('')
 
-const { data: book, error, status, refresh } = await useFetch<BookDetails>(`/api/books/${userBookId}`, {
+const { data: book, error, status, refresh, clear } = await useFetch<BookDetails>(`/api/books/${userBookId}`, {
   headers: useRequestHeaders(['cookie'])
 })
 
@@ -184,6 +184,12 @@ async function saveReadingProgress(progress: ReadingProgress) {
   if (await persistReadingProgress(progress)) isReadingModalOpen.value = false
 }
 
+function onBookEdited(updated: BookDetails) {
+  clear()
+  book.value = updated
+  useLibraryDashboardStore().updateBookDetails(updated)
+}
+
 async function onLocationSaved(location: BookLocation | null) {
   if (book.value) book.value = { ...book.value, location }
   await refresh()
@@ -231,7 +237,7 @@ async function onTagsSaved() {
           <BookEditModal
             v-model:open="isEditModalOpen"
             :book="book"
-            @saved="updated => { book = updated; useLibraryDashboardStore().updateBookDetails(updated) }"
+            @saved="onBookEdited"
           />
           <BookDetailSidebar :book="book" />
 

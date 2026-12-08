@@ -73,7 +73,12 @@ watch(open, (value) => {
 }, { immediate: true })
 
 async function upload(file: File | null | undefined) {
-  if (!file) return
+  if (!file) {
+    version++
+    preparingCover.value = false
+    state.coverImage = null
+    return
+  }
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || !file.size || file.size > MANUAL_COVER_MAX_BYTES) {
     coverFile.value = null
     notify({ title: 'Choose a JPEG, PNG, WebP or GIF up to 2 MB', color: 'error' })

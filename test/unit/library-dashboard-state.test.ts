@@ -29,7 +29,9 @@ describe('useLibraryDashboardStore', () => {
     const store = createStore()
     const original = createBook('edited')
     store.addBook(original)
+    store.pagination = { page: 1, pageSize: 12, totalItems: 1, totalPages: 1, hasMore: false }
     store.cacheResults('library')
+    expect(store.resultCache.library?.books).toEqual([original])
     const updated = { ...original, bookId: 'private-copy', title: 'Corrected title', author: 'Corrected author', authors: [], coverPath: 'new.webp', openLibraryKey: null, workKey: null } as import('../../shared/types/book').BookDetails
     store.updateBookDetails(updated)
     store.updateBookEnrichment(original.id, { bookId: original.bookId, title: 'Old title', author: 'Old author', authors: [], coverPath: 'old.webp', coverUrl: null, isbn: original.isbn, subjects: [], status: null } as LibraryBookEnrichmentUpdate)
