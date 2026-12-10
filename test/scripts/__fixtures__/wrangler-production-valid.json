@@ -1,6 +1,7 @@
 {
   "name": "libroo-production",
   "workers_dev": false,
+  "preview_urls": true,
   "routes": [
     {
       "pattern": "library.example.test",

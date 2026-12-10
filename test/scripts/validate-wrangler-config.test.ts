@@ -138,10 +138,44 @@ describe('production Wrangler config validator', () => {
     expect(result.stderr).toContain('Production routes must contain library.example.test with custom_domain enabled')
     expect(result.stderr).toContain('Production cron triggers must contain 0 3 * * *')
     expect(result.stderr).toContain('Production cron triggers must contain */5 * * * *')
-    expect(result.stderr).toContain('Production Worker must have workers_dev disabled or omitted')
+    expect(result.stderr).toContain('Production Worker must explicitly disable workers_dev')
     expect(result.stderr).toContain('Production runtime preview enforcement must be absent or "false"')
     expect(result.stderr).toContain('DB binding targets wrong-db-id, expected prod-db-uuid-456')
     expect(result.stderr).toContain('R2 name matches a preview pattern')
+  })
+
+  it.each([
+    {
+      name: 'missing preview_urls',
+      flags: { preview_urls: undefined },
+      message: 'Production Worker must explicitly enable preview_urls for PR previews'
+    },
+    {
+      name: 'disabled preview_urls',
+      flags: { preview_urls: false },
+      message: 'Production Worker must explicitly enable preview_urls for PR previews'
+    },
+    {
+      name: 'missing workers_dev',
+      flags: { workers_dev: undefined },
+      message: 'Production Worker must explicitly disable workers_dev'
+    }
+  ])('rejects a production fixture with $name', async ({ flags, message }) => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'libroo-production-validator-test-'))
+    try {
+      const fixture = await readJsonFile<WranglerConfigFixture>(join(fixturesDir, 'wrangler-production-valid.json'))
+      const configPath = join(tempDir, 'wrangler.json')
+      await writeJsonFile(configPath, { ...fixture, ...flags })
+
+      const result = runScript(scriptPath('scripts/production/validate-wrangler-config.mjs'), [configPath], {
+        env: productionEnv
+      })
+
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain(message)
+    } finally {
+      await rm(tempDir, { recursive: true, force: true })
+    }
   })
 
   it('rejects a production fixture with the wrong binding IDs', async () => {
