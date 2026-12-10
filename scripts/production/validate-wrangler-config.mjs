@@ -41,8 +41,11 @@ if (config) {
   if (config.name !== 'libroo-production') {
     errors.push(`Worker config targets ${config.name}, expected libroo-production`)
   }
-  if (config.workers_dev !== undefined && config.workers_dev !== false) {
-    errors.push('Production Worker must have workers_dev disabled or omitted')
+  if (config.workers_dev !== false) {
+    errors.push('Production Worker must explicitly disable workers_dev')
+  }
+  if (config.preview_urls !== true) {
+    errors.push('Production Worker must explicitly enable preview_urls for PR previews')
   }
 
   const routes = config.routes ?? []
