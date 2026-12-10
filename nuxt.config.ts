@@ -208,7 +208,9 @@ export default defineNuxtConfig({
                       custom_domain: true
                     }
                   ],
-                  workers_dev: false
+                  // Keep protected PR preview URLs enabled across hosted deploys.
+                  workers_dev: false,
+                  preview_urls: true
                 }
               : { workers_dev: true }),
             ...(hasCloudflareRuntimeVars ? { vars: cloudflareRuntimeVars } : {}),

@@ -517,6 +517,11 @@ The optional seed is disabled unless the `preview` Environment variable `PREVIEW
 
 On `libroo-production`, enable **Preview** under **Domains → Worker URL**. Under **Access**, choose **Protect this Worker behind Access → Previews only**, then attach the reusable Allow policy for preview testers and select the intended identity provider. This protects both the stable PR hostname and the unique URL for each deployment. [Cloudflare Worker Access setup](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker)
 
+The hosted build keeps `preview_urls: true` explicit so a deploy does not reset
+this setting. Keep `workers_dev: false` to leave the production `workers.dev`
+URL disabled. Before deploying with preview URLs enabled, verify that the
+**Previews only** Access policy is in place.
+
 Configure these variables on the GitHub `preview` Environment.
 
 | Variable | Value |
