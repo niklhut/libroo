@@ -4,6 +4,7 @@ import { createTurnstileCaptchaPlugins, getTurnstileProtectionConfig } from '../
 const originalEnv = { ...process.env }
 
 const authContext = {
+  baseURL: 'https://libroo.example.com/api/auth',
   options: {
     basePath: '/api/auth'
   },
@@ -14,7 +15,7 @@ const authContext = {
 }
 
 function protectedRequest(endpoint: string, token?: string) {
-  return new Request(`https://libroo.example.com/api/auth${endpoint}`, {
+  return new Request(`${authContext.baseURL}${endpoint}`, {
     method: 'POST',
     headers: token
       ? {
