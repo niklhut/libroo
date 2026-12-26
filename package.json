@@ -27,10 +27,10 @@
     "test:e2e:ui": "pnpm build:selfhost && playwright test --ui"
   },
   "dependencies": {
-    "@better-auth/passkey": "^1.7.31",
-    "@comark/nuxt": "^0.10.1",
+    "@better-auth/passkey": "^1.7.32",
+    "@comark/nuxt": "^0.11.0",
     "@effect/platform-node": "^4.2.1",
-    "@iconify-json/lucide": "^1.2.168",
+    "@iconify-json/lucide": "^1.2.169",
     "@iconify-json/simple-icons": "^1.2.107",
     "@libsql/client": "^0.18.0",
     "@nuxt/hints": "1.1.7",
@@ -41,14 +41,14 @@
     "@nuxtjs/turnstile": "^1.1.3",
     "@pinia/nuxt": "^1.0.3",
     "@unhead/vue": "^3.5.5",
-    "@zip.js/zip.js": "^2.27.0",
-    "better-auth": "^1.7.31",
-    "comark": "0.10.1",
+    "@zip.js/zip.js": "^2.28.2",
+    "better-auth": "^1.7.32",
+    "comark": "0.11.0",
     "drizzle-orm": "^0.45.4",
     "effect": "^4.2.1",
     "h3": "1.15.11",
     "jose": "^6.3.1",
-    "nodemailer": "^10.6.8",
+    "nodemailer": "^10.6.11",
     "nuxt": "^4.7.1",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",
@@ -64,7 +64,7 @@
     "@libsql/linux-x64-musl": "0.5.29"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.13.0",
+    "@cloudflare/vitest-plugin": "1.13.2",
     "@nuxt/eslint": "^1.17.0",
     "@nuxt/test-utils": "^4.5.0",
     "@playwright/test": "^1.66.1",
@@ -74,11 +74,11 @@
     "eslint": "^10.17.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.3",
-    "wrangler": "4.176.0"
+    "vue-tsc": "^3.4.4",
+    "wrangler": "4.177.0"
   },
   "engines": {
     "node": ">=22"
   },
-  "packageManager": "pnpm@12.30.1"
+  "packageManager": "pnpm@12.31.0"
 }
